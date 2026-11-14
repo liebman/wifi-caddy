@@ -5,9 +5,9 @@
 
 extern crate alloc;
 
-use core::sync::atomic::AtomicI32;
-use core::sync::atomic::AtomicU32;
-use core::sync::atomic::Ordering;
+use portable_atomic::AtomicI32;
+use portable_atomic::AtomicU32;
+use portable_atomic::Ordering;
 
 use embassy_executor::Spawner;
 use embassy_futures::select::Either4;

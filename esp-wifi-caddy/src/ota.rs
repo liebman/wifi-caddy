@@ -10,7 +10,7 @@
 //! the display, which plays an animation while an update runs, and the watchdog,
 //! which treats the update's progress as its liveness signal.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use portable_atomic::{AtomicU32, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;

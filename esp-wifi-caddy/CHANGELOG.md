@@ -70,6 +70,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The RSSI/disconnect and OTA progress counters build on the CAS-less chips
+  again.** They used `core::sync::atomic::AtomicU32::fetch_add`, which the targets
+  without an atomic compare-and-swap do not provide — `riscv32imc` (ESP32-C2,
+  ESP32-C3) and `xtensa-esp32s2` only implement the load/store atomics — so
+  `cargo build-c2` failed with `no method named fetch_add found`. The counters now
+  use `portable-atomic`, whose interrupt-disabling fallback
+  (`portable-atomic/unsafe-assume-single-core`, enabled by the `esp32c2` /
+  `esp32c3` / `esp32s2` features) provides the read-modify-write on those
+  single-core chips. The chips with native atomics are unaffected.
+
 - **The flash storage buffer now holds a whole item, not just a value.**
   `sequential_storage` stores the 8-byte map key and the value as a single item,
   rounded up to the 4-byte flash word size, but this buffer was sized to

@@ -1236,6 +1236,7 @@ dependencies = [
  "esp-rtos",
  "heapless 0.9.3",
  "log",
+ "portable-atomic",
  "sequential-storage",
  "serde",
  "serde-json-core",

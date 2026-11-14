@@ -59,6 +59,11 @@ esp32c2 = [
     "esp-radio/esp32c2",
     "esp-alloc/esp32c2",
     "esp-bootloader-esp-idf/esp32c2",
+    # riscv32imc has no atomic CAS, only the load/store atomics, so
+    # `fetch_add` on the counter statics needs portable-atomic's
+    # interrupt-disabling fallback. Sound because the ESP32-C2 is single-core
+    # (esp-hal enables the same feature from its own `esp32c2`).
+    "portable-atomic/unsafe-assume-single-core",
 ]
 esp32c3 = [
     "esp-hal/esp32c3",
@@ -66,6 +71,9 @@ esp32c3 = [
     "esp-radio/esp32c3",
     "esp-alloc/esp32c3",
     "esp-bootloader-esp-idf/esp32c3",
+    # See `esp32c2`: riscv32imc has no atomic CAS and the ESP32-C3 is
+    # single-core.
+    "portable-atomic/unsafe-assume-single-core",
 ]
 esp32c5 = [
     "esp-hal/esp32c5",
@@ -94,6 +102,9 @@ esp32s2 = [
     "esp-radio/esp32s2",
     "esp-alloc/esp32s2",
     "esp-bootloader-esp-idf/esp32s2",
+    # The xtensa-esp32s2 target has no atomic CAS either, and the ESP32-S2 is
+    # single-core. See `esp32c2`.
+    "portable-atomic/unsafe-assume-single-core",
 ]
 esp32s3 = [
     "esp-hal/esp32s3",
@@ -128,6 +139,17 @@ serde = { version = "1.0", default-features = false, features = [
     "alloc",
 ] }
 serde-json-core = "0.6"
+
+# `core::sync::atomic::AtomicU32::fetch_add` needs an atomic compare-and-swap.
+# The CAS-less targets this crate supports — riscv32imc (ESP32-C2/C3) and
+# xtensa-esp32s2 — only provide the load/store atomics, so `fetch_add` does not
+# exist there. The RSSI/disconnect counters and the OTA progress counter need the
+# read-modify-write, so they use portable-atomic, whose fallback performs it with
+# interrupts disabled (the `esp32c2` / `esp32c3` / `esp32s2` features enable
+# `portable-atomic/unsafe-assume-single-core` for exactly those single-core
+# chips; the others have native atomics and use them, so this costs nothing
+# there).
+portable-atomic = { version = "1", default-features = false }
 
 embassy-executor = { version = "0.10.0" }
 embassy-time = { version = "0.5.0" }
