@@ -5,9 +5,13 @@
 
 extern crate alloc;
 
+use core::sync::atomic::AtomicI32;
+use core::sync::atomic::AtomicU32;
+use core::sync::atomic::Ordering;
+
 use embassy_executor::Spawner;
-use embassy_futures::select::Either3;
-use embassy_futures::select::select3;
+use embassy_futures::select::Either4;
+use embassy_futures::select::select4;
 use embassy_net::Ipv4Address;
 use embassy_net::Ipv4Cidr;
 use embassy_net::Runner;
@@ -18,6 +22,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
 use embassy_time::Duration;
 use embassy_time::Instant;
+use embassy_time::Ticker;
 use embassy_time::Timer;
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Rng;
@@ -144,6 +149,13 @@ include!(concat!(env!("OUT_DIR"), "/stack_sockets.rs"));
 /// Delay before retrying STA connect after failure or disconnect (ms).
 const STA_RECONNECT_DELAY_MS: u64 = 5000;
 
+/// How often the connection task refreshes [`STA_RSSI_DBM`].
+///
+/// `rssi()` reports the signal of the last received beacon, not a new
+/// measurement, so a slow poll loses nothing; it only bounds how long a
+/// transient dip can go unnoticed.
+const RSSI_SAMPLE_INTERVAL: Duration = Duration::from_secs(30);
+
 /// SSID type
 pub type WifiSsid = heapless::String<MAX_SSID_LEN>;
 /// Passphrase type
@@ -251,6 +263,33 @@ pub struct WifiStacks {
     pub sta: Stack<'static>,
     /// Access-point network stack — use for the config portal / local services.
     pub ap: Stack<'static>,
+}
+
+/// Sentinel for "no station connection, RSSI unknown".
+///
+/// A real RSSI is a small negative number (-30 dBm at the antenna, about
+/// -90 dBm at the edge of usable), so `i32::MIN` cannot collide with one.
+pub const RSSI_UNKNOWN: i32 = i32::MIN;
+
+/// RSSI of the associated access point, in dBm.
+///
+/// Refreshed by the connection task every 30 seconds and set to
+/// [`RSSI_UNKNOWN`] while the station is not associated. Read it with
+/// [`sta_rssi_dbm`] rather than depending on the sentinel.
+pub static STA_RSSI_DBM: AtomicI32 = AtomicI32::new(RSSI_UNKNOWN);
+
+/// Number of station disconnect events observed since boot.
+///
+/// Counts association losses, not failed connect attempts: it tells a link that
+/// flaps from one that stays up but is slow or lossy.
+pub static STA_DISCONNECTS: AtomicU32 = AtomicU32::new(0);
+
+/// The last sampled RSSI in dBm, or `None` while not associated.
+pub fn sta_rssi_dbm() -> Option<i32> {
+    match STA_RSSI_DBM.load(Ordering::Relaxed) {
+        RSSI_UNKNOWN => None,
+        rssi => Some(rssi),
+    }
 }
 
 /// Initialize WiFi STA+AP and start the connection runner task.
@@ -497,6 +536,7 @@ impl WifiRunner {
         // `ESP_ERR_WIFI_CONN` (`WifiError::Other`) when the STA is already
         // connected, and applying a config does not necessarily drop it.
         self.sta_connected = self.controller.is_connected();
+        self.sample_rssi();
         connected
     }
 
@@ -543,36 +583,56 @@ impl WifiRunner {
         self.reconnect_at = Some(Instant::now() + Duration::from_millis(STA_RECONNECT_DELAY_MS));
     }
 
+    /// Refresh [`STA_RSSI_DBM`] from the driver's view of the link.
+    ///
+    /// `rssi()` reports the signal of the last received beacon; it performs no
+    /// radio activity of its own. It fails when the station side is not
+    /// running, which is also when there is nothing to report, so both cases
+    /// store [`RSSI_UNKNOWN`].
+    fn sample_rssi(&self) {
+        let value = if self.controller.is_connected() {
+            self.controller.rssi().unwrap_or(RSSI_UNKNOWN)
+        } else {
+            RSSI_UNKNOWN
+        };
+        STA_RSSI_DBM.store(value, Ordering::Relaxed);
+    }
+
     async fn run(&mut self) {
         debug!("start connection task");
         self.sync_state(false).await;
+        let mut rssi_ticker = Ticker::every(RSSI_SAMPLE_INTERVAL);
 
         loop {
-            match select3(
+            match select4(
                 self.wifi_commands.receive(),
                 wait_for_sta_disconnect(&self.controller, self.sta_connection_expected()),
                 reconnect_timer(self.reconnect_at),
+                rssi_ticker.next(),
             )
             .await
             {
-                Either3::First(cmd) => {
+                Either4::First(cmd) => {
                     let mode_change = self.handle_command(cmd).await;
                     self.sync_state(mode_change || !self.ssid.is_empty()).await;
                 }
-                Either3::Second(_) => {
+                Either4::Second(_) => {
                     self.sta_connected = false;
+                    STA_DISCONNECTS.fetch_add(1, Ordering::Relaxed);
+                    STA_RSSI_DBM.store(RSSI_UNKNOWN, Ordering::Relaxed);
                     warn!(
                         "wifi: connection task: StaDisconnected - reconnect in {}s",
                         STA_RECONNECT_DELAY_MS / 1000
                     );
                     self.schedule_reconnect();
                 }
-                Either3::Third(_) => {
+                Either4::Third(_) => {
                     self.reconnect_at = None;
                     if !self.try_connect_sta().await {
                         self.schedule_reconnect();
                     }
                 }
+                Either4::Fourth(_) => self.sample_rssi(),
             };
         }
     }
