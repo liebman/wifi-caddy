@@ -103,7 +103,6 @@ stack comes along with it:
 [dependencies]
 esp-wifi-caddy    = { version = "0.1.0", features = ["esp32s3"] }
 enumset           = "1.1"
-esp-storage       = "0.10.0"
 ```
 
 The chip feature (`esp32s3` above — see [Chip selection](#chip-selection))
@@ -352,8 +351,8 @@ where a build's flash and RAM actually went.
 ### Chip selection
 
 Enable exactly one of the chip features; it forwards the chip to `esp-radio`
-(including its Wi-Fi driver) and to `esp-hal`, `esp-rtos`, `esp-storage`,
-`esp-alloc` and `esp-bootloader-esp-idf`:
+(including its Wi-Fi driver) and to `esp-hal`, `esp-rtos`, `esp-alloc` and
+`esp-bootloader-esp-idf`:
 
 ```toml
 [dependencies]
@@ -374,20 +373,20 @@ The list covers every Wi-Fi capable chip `esp-radio` supports — ESP32-S31 is
 RISC-V (`riscv32imafc-unknown-none-elf`), not Xtensa. `esp32h2` and `esp32p4` are
 deliberately not offered: those parts have no Wi-Fi driver, and this crate always
 enables `esp-radio/wifi`, which makes `esp-radio`'s build script abort for them.
-`esp32s31` additionally needs a recent `esp-metadata-generated` (>= 0.5.2) in the
-dependency graph for `esp-radio`'s Wi-Fi driver to be available.
 
-Every chip feature compiles for the target. A full application is still subject to
-each chip's link-time memory budget (ESP32-S2's DRAM is the tightest), and the
-`esp-wifi-sys` blobs for ESP32-C61 / ESP32-S31 currently do not link with
-`rust-lld`; see the
+The access-point half of the stack needs `esp-radio`'s
+`ESP_RADIO_CONFIG_WIFI_SOFTAP_SUPPORT` option (default `true`); a build that
+disables it removes `Config::AccessPoint`, which this crate uses.
+
+Every chip feature compiles for the target, and the example builds end to end for
+all of them except the ESP32-S2, whose DRAM is the tightest; see the
 [example's chip notes](../examples/wifi-example/README.md#chip-notes).
 
 ## Prerequisites
 
 1. **ESP Rust toolchain** — install via [espup](https://github.com/esp-rs/espup).
-   This crate is built with Espressif's **1.97.0.0** toolchain (rustc 1.97), which
-   is also its MSRV; `espup install` installs the latest release and
+   This crate is built with Espressif's **1.100.0.0** toolchain (rustc 1.100),
+   which is also its MSRV; `espup install` installs the latest release and
    `espup update` upgrades an existing install:
 
    ```bash

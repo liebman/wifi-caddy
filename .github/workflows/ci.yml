@@ -20,44 +20,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The two manifests patch `esp-*` to the same esp-hal revision, and both
-      # Cargo.lock files record it. They have to move together: if they drift, the
-      # jobs build different esp-hal code and `--locked` fails with a lock error
-      # that points at the wrong cause.
-      - name: Check esp-hal patch revisions agree
+      # The library and the example are separate packages (not a workspace) and
+      # each commits its own Cargo.lock, so both manifests have to name the same
+      # esp-hal: if they drift, the jobs build different HAL code and `--locked`
+      # fails with a lock error that points at the wrong cause. The esp-* crates
+      # all come from crates.io now, so a `[patch]` reappearing would also
+      # reintroduce a git dependency.
+      - name: Check esp-* requirements agree
         run: |
           set -euo pipefail
-          rev_of() {
-            sed -nE \
-              's|^esp-hal = \{ git = "https://github\.com/esp-rs/esp-hal", rev = "([0-9a-f]+)" \}$|\1|p' \
-              "$1" | head -n1
+          hal_req() {
+            sed -nE 's|^esp-hal = \{ version = "([^"]+)".*|\1|p' "$1" | head -n1
           }
-          example=$(rev_of examples/wifi-example/Cargo.toml)
-          lib=$(rev_of esp-wifi-caddy/Cargo.toml)
-          echo "examples/wifi-example: ${example:-<none>}"
-          echo "esp-wifi-caddy:        ${lib:-<none>}"
+          example=$(hal_req examples/wifi-example/Cargo.toml)
+          lib=$(hal_req esp-wifi-caddy/Cargo.toml)
+          echo "examples/wifi-example: esp-hal ${example:-<none>}"
+          echo "esp-wifi-caddy:        esp-hal ${lib:-<none>}"
           if [ -z "$example" ] || [ -z "$lib" ]; then
-            echo "::error::no esp-hal [patch] revision found in one of the manifests"
+            echo "::error::no esp-hal requirement found in one of the manifests"
             exit 1
           fi
           if [ "$example" != "$lib" ]; then
-            echo "::error::esp-hal revisions differ: example=$example esp-wifi-caddy=$lib"
+            echo "::error::esp-hal requirements differ: example=$example esp-wifi-caddy=$lib"
             exit 1
           fi
           for lock in examples/wifi-example/Cargo.lock esp-wifi-caddy/Cargo.lock; do
-            if ! grep -q "esp-hal?rev=${example}#" "$lock"; then
-              echo "::error::$lock is not locked to esp-hal rev $example — regenerate it after bumping the patch"
+            if grep -q 'source = "git+' "$lock"; then
+              echo "::error::$lock still records a git dependency — regenerate it"
               exit 1
             fi
           done
+          if grep -rn --include=Cargo.toml --exclude-dir=target 'git = "https://github.com/esp-rs' .; then
+            echo "::error::a git dependency on the esp-rs crates is back"
+            exit 1
+          fi
 
       - name: Install RISC-V toolchain
         uses: dtolnay/rust-toolchain@v1
         with:
           target: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf,riscv32imafc-unknown-none-elf
-          # Rust 1.97 matches the esp toolchain used for the Xtensa targets and
-          # satisfies the crates' MSRV.
-          toolchain: "1.97"
+          # Rust 1.100 is the esp-* crates' MSRV and matches the esp toolchain
+          # used for the Xtensa targets.
+          toolchain: "1.100"
           components: rust-src
 
       - uses: Swatinem/rust-cache@v2
@@ -81,13 +85,9 @@ jobs:
         run: cargo test --locked
         working-directory: wifi-caddy-proc
 
-      # Compile-only coverage for every Wi-Fi capable RISC-V chip. esp32c61 and
-      # esp32s31 are kept here even though the example cannot link for them yet:
-      # the crate itself compiles for both (build-example builds esp32, esp32s3
-      # and the other RISC-V chips end to end; esp32s2 is skipped everywhere, see
-      # the build-example matrix). This package build resolves the `esp-*` crates
-      # through its own `[patch.crates-io]` (see the note in the workflow env), so
-      # it needs GitHub access for the pinned esp-hal commit too.
+      # Compile-only coverage for every Wi-Fi capable RISC-V chip (esp32s2 is
+      # Xtensa and is skipped everywhere, see the build-example matrix). Every
+      # `esp-*` crate comes from crates.io, so this needs no GitHub access.
       - name: Check esp-wifi-caddy (all RISC-V chips)
         working-directory: esp-wifi-caddy
         run: |
@@ -107,17 +107,16 @@ jobs:
   build-example:
     name: Build Example (${{ matrix.target }}, ${{ matrix.features }})
     runs-on: ubuntu-latest
-    # When the commented-out esp32s2 / esp32c61 / esp32s31 entries in the matrix
-    # are re-enabled they should carry `experimental: true`, together with:
-    # continue-on-error: ${{ matrix.experimental == true }}
+    # esp32c61 and esp32s31 link against esp-wifi-sys 0.4.0 but have not been run
+    # on hardware here, so a regression there does not fail the pipeline.
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
-        # Every Wi-Fi capable chip esp-wifi-caddy supports, except the three that
-        # do not link yet (commented out below and in the include list):
-        # esp32s2 (DRAM), esp32c61 and esp32s31 (upstream blobs/linker).
+        # Every Wi-Fi capable chip esp-wifi-caddy supports, except esp32s2: its
+        # DRAM cannot hold the WiFi blobs plus the 8 KB main stack.
         target:
-          [esp32, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6]
+          [esp32, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6, esp32c61, esp32s31]
         features: [log, defmt]
         include:
           # Xtensa chips: the esp toolchain supplies the target, build-std the
@@ -161,34 +160,33 @@ jobs:
             toolchain: ""
             cargo_unstable: ""
             rustflags: "-D warnings -C link-arg=-Tlinkall.x"
-          # - target: esp32c61
-          #   rust_target: riscv32imac-unknown-none-elf
-          #   toolchain: ""
-          #   cargo_unstable: ""
-          #   rustflags: "-D warnings -C link-arg=-Tlinkall.x"
-          #   # esp-wifi-sys's C61/S31 blobs reference sections that rust-lld's
-          #   # --gc-sections drops, and with GC disabled they need ROM symbols the
-          #   # linker scripts do not provide. Uncomment when upstream links.
-          # - target: esp32s31
-          #   rust_target: riscv32imafc-unknown-none-elf
-          #   toolchain: ""
-          #   cargo_unstable: ""
-          #   rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+          - target: esp32c61
+            rust_target: riscv32imac-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+            experimental: true
+          - target: esp32s31
+            rust_target: riscv32imafc-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+            experimental: true
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Xtensa toolchain
         uses: esp-rs/xtensa-toolchain@v1.6
         with:
-          version: 1.97.0.0
+          version: 1.100.0.0
 
       - name: Install RISC-V toolchain
         uses: dtolnay/rust-toolchain@v1
         with:
           target: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf,riscv32imafc-unknown-none-elf
-          # Rust 1.97 matches the esp toolchain used for the Xtensa targets and
-          # satisfies the crates' MSRV.
-          toolchain: "1.97"
+          # Rust 1.100 matches the esp toolchain used for the Xtensa targets and
+          # is the esp-* crates' MSRV.
+          toolchain: "1.100"
           components: rust-src
 
       - uses: Swatinem/rust-cache@v2
@@ -196,10 +194,9 @@ jobs:
           prefix-key: "ci-${{ matrix.target }}"
           cache-all-crates: true
 
-      # `--locked`: the committed Cargo.lock pins the esp-hal / esp-pacs /
-      # esp-wifi-sys git revisions (see the workflow env note). Without it a
-      # manifest revision bump would silently re-resolve and build a different
-      # esp-hal than the one the lock records.
+      # `--locked`: the committed Cargo.lock pins the exact esp-* releases, so a
+      # manifest bump does not silently re-resolve and build a different HAL than
+      # the one the lock records.
       - name: Build wifi-example
         working-directory: examples/wifi-example
         env:

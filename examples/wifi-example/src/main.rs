@@ -125,6 +125,11 @@ async fn main(spawner: Spawner) {
 
     // ESP32-S2 has the least usable DRAM of the supported chips, so it keeps both
     // heaps in the (larger) reclaimed region instead of the second DRAM heap.
+    //
+    // The reclaimed region is not the same size on every chip: esp-bootloader-esp-idf
+    // 0.7 shrinks the ESP32-S3 one to 65,552 bytes, so the 64 KiB below leaves only
+    // 16 bytes of slack there. If an S3 build stops linking on `dram2_seg`, trim this
+    // heap (or move part of it to the plain DRAM heap) rather than the partition table.
     #[cfg(feature = "esp32s2")]
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 96 * 1024);
     #[cfg(not(feature = "esp32s2"))]
@@ -134,10 +139,9 @@ async fn main(spawner: Spawner) {
     esp_alloc::heap_allocator!(size: 16 * 1024);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    // esp-rtos on esp-hal `main` no longer takes the FROM_CPU_INTR0 singleton
-    // (upstream esp-rs/esp-hal#6221, already in the 1.0.0-beta.2 tag but not in
-    // the crates.io esp-rtos 0.4.0 release): the scheduler's IPC interrupt is
-    // claimed internally now.
+    // esp-rtos claims the IPC interrupt the scheduler uses internally, so `start`
+    // only takes the timer (the FROM_CPU_INTR0 singleton parameter of esp-rtos
+    // 0.3 and earlier is gone).
     esp_rtos::start(timg0.timer0);
 
     info!("wifi-example starting");

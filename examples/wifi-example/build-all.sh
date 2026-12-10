@@ -7,9 +7,8 @@
 # Extra arguments are passed to every cargo invocation, so the chip feature from
 # the alias and the logging feature are combined.
 #
-# The ESP32-S2, ESP32-C61 and ESP32-S31 aliases are commented out because those
-# builds do not link yet (see "Chip notes" in README.md), so they are skipped
-# here too.
+# The ESP32-S2 aliases are commented out because that build does not link yet
+# (see "Chip notes" in README.md), so it is skipped here too.
 
 set -x
 
@@ -22,7 +21,7 @@ cargo build-c3 "$@" || exit 1
 cargo build-c5 "$@" || exit 1
 cargo build-c6 "$@" || exit 1
 
-# Not linkable yet — uncomment along with the aliases once fixed:
+# ESP32-S2 is still skipped (see "Chip notes" in README.md).
 # cargo build-s2  "$@" || exit 1
-# cargo build-c61 "$@" || exit 1
-# cargo build-s31 "$@" || exit 1
+cargo build-c61 "$@" || exit 1
+cargo build-s31 "$@" || exit 1

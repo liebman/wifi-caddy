@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 authors = ["liebman <liebman@zod.com>"]
 license = "MIT OR Apache-2.0"
-rust-version = "1.97"
+rust-version = "1.100"
 description = "WiFi STA+AP manager for Embassy (esp-radio, embassy-net)"
 repository = "https://github.com/liebman/wifi-caddy"
 keywords = ["esp32", "wifi", "embassy", "embedded", "captive-portal"]
@@ -113,8 +113,6 @@ esp32s3 = [
     "esp-alloc/esp32s3",
     "esp-bootloader-esp-idf/esp32s3",
 ]
-# `esp-radio`'s Wi-Fi driver for the ESP32-S31 needs a recent
-# `esp-metadata-generated` (>= 0.5.2) in the dependency graph.
 esp32s31 = [
     "esp-hal/esp32s31",
     "esp-rtos/esp32s31",
@@ -163,13 +161,14 @@ embassy-net = { version = "0.9.0", features = [
     "dns",
 ] }
 
-# The local `../esp-hal` checkout is on `main`, where esp-hal still declares
-# 1.2.0 (1.2.1/1.2.2 were released from the `esp-hal-1.2.x` maintenance branch),
-# so the requirement has to admit 1.2.x rather than ~1.2.2. crates.io resolves
-# the newest 1.2.x either way.
-esp-hal = { version = "~1.2.0", features = ["unstable"] }
-esp-alloc = "0.11.0"
-esp-rtos = { version = "0.4.0", features = [
+# The released esp-* stack is mutually pinned: esp-radio, esp-rtos and
+# esp-bootloader-esp-idf all require `esp-hal ~1.3.0`, so the family moves
+# together. `unstable` stays on because the flash-driver APIs used through
+# `esp-bootloader-esp-idf` and `WifiController`'s event subscriptions live
+# behind it.
+esp-hal = { version = "1.3.0", features = ["unstable"] }
+esp-alloc = "0.12.0"
+esp-rtos = { version = "0.5.0", features = [
     "embassy",
     "esp-alloc",
     "esp-radio",
@@ -178,9 +177,8 @@ esp-rtos = { version = "0.4.0", features = [
 # `WifiController::subscribe()`, which the connection task uses to wait for a STA
 # disconnect without busy-looping (see `wait_for_sta_disconnect` in src/lib.rs).
 # `esp-hal/unstable` is enabled unconditionally for the same kind of need.
-# beta.2 is what the local `../esp-hal` checkout (and the S31 fix it carries)
-# provides; beta.2 changed nothing else that this crate uses.
-esp-radio = { version = "=1.0.0-beta.2", features = ["wifi", "unstable"] }
+# The requirement admits the eventual 1.0.0 release as well as rc releases.
+esp-radio = { version = "1.0.0-rc.0", features = ["wifi", "unstable"] }
 
 defmt = { version = "1.0.1", optional = true }
 log = { version = "0.4", optional = true }
@@ -192,24 +190,18 @@ heapless = "0.9"
 embedded-io-async = { version = "0.7" }
 sequential-storage = { version = "7.0.1", features = ["alloc"] }
 embassy-embedded-hal = { version = "0.6.0", features = ["time"] }
-esp-bootloader-esp-idf = { version = "0.6.0", default-features = false, features = [
+# `unstable-hal` is required since 0.7: the partition table, flash and OTA APIs
+# are gated behind it (it forwards to `esp-hal/requires-unstable`), and the flash
+# driver is now `esp_hal::flash::Flash` instead of `esp-storage`.
+esp-bootloader-esp-idf = { version = "0.7.0", default-features = false, features = [
     "embedded-storage",
+    "unstable-hal",
 ] }
 
+[lints.cargo]
+# `esp-rtos` is a feature-forwarding dependency: no code in this crate names it,
+# but the chip features have to reach it so an application gets a scheduler for
+# the `esp-radio` driver. Cargo 1.100's `unused_dependencies` lint cannot tell
+# that apart from a leftover dependency.
+unused_dependencies = "allow"
 
-[patch.crates-io]
-# esp-alloc = { path = "../esp-hal/esp-alloc" }
-# esp-backtrace = { path = "../esp-hal/esp-backtrace" }
-# esp-bootloader-esp-idf = { path = "../esp-hal/esp-bootloader-esp-idf" }
-# esp-hal = { path = "../esp-hal/esp-hal" }
-# esp-println = { path = "../esp-hal/esp-println" }
-# esp-radio = { path = "../esp-hal/esp-radio" }
-# esp-rtos = { path = "../esp-hal/esp-rtos" }
-
-esp-alloc = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-backtrace = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-hal = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-println = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-radio = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-rtos = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }

@@ -7,8 +7,8 @@
 #   => cargo build --config .cargo/config-s3.toml --release --features esp32s3
 #
 # Swap the `--features` value (e.g. `esp32c6,defmt`) to change the logging
-# backend. The aliases for the chips whose blobs do not link with rust-lld yet
-# (ESP32-C61, ESP32-S31) are commented out — see "Chip notes" in README.md.
+# backend. The ESP32-S2 aliases are commented out (its DRAM cannot hold the WiFi
+# blobs plus esp-hal's main stack) — see "Chip notes" in README.md.
 
 [alias]
 # ESP32 (xtensa)
@@ -51,19 +51,19 @@ build-c6  = "build  --config .cargo/config-c6.toml --release --features esp32c6"
 run-c6    = "run    --config .cargo/config-c6.toml --release --features esp32c6"
 
 # ESP32-C61 (riscv32imac)
-# Commented out: esp-wifi-sys's C61 blobs do not link with rust-lld yet
-# (--gc-sections drops sections they reference, and without GC they need ROM
-# symbols the linker scripts do not provide).
-# clippy-c61 = "clippy --config .cargo/config-c61.toml --release --features esp32c61"
-# build-c61  = "build  --config .cargo/config-c61.toml --release --features esp32c61"
-# run-c61    = "run    --config .cargo/config-c61.toml --release --features esp32c61"
+# Links again with esp-wifi-sys 0.4.0 (the esp-hal 1.3 / esp-radio 1.0.0-rc.0
+# stack): the blobs no longer reference sections that rust-lld --gc-sections
+# drops. Not verified on hardware.
+clippy-c61 = "clippy --config .cargo/config-c61.toml --release --features esp32c61"
+build-c61  = "build  --config .cargo/config-c61.toml --release --features esp32c61"
+run-c61    = "run    --config .cargo/config-c61.toml --release --features esp32c61"
 
 # ESP32-S31 (riscv32imafc)
-# Commented out: esp-wifi-sys's S31 blobs do not link with rust-lld yet, and the
-# chip is still marked experimental by esp-hal.
-# clippy-s31 = "clippy --config .cargo/config-s31.toml --release --features esp32s31"
-# build-s31  = "build  --config .cargo/config-s31.toml --release --features esp32s31"
-# run-s31    = "run    --config .cargo/config-s31.toml --release --features esp32s31"
+# Links again with esp-wifi-sys 0.4.0; the chip is still marked experimental by
+# esp-hal, and this build has not been verified on hardware.
+clippy-s31 = "clippy --config .cargo/config-s31.toml --release --features esp32s31"
+build-s31  = "build  --config .cargo/config-s31.toml --release --features esp32s31"
+run-s31    = "run    --config .cargo/config-s31.toml --release --features esp32s31"
 
 # ---------------------------------------------------------------------------
 # Shared configuration

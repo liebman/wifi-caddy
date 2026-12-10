@@ -3,7 +3,7 @@ name = "wifi-example"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-rust-version = "1.97"
+rust-version = "1.100"
 description = "Minimal example: esp-wifi-caddy + wifi-caddy-proc, WiFi connect with example config"
 publish = false
 
@@ -125,17 +125,19 @@ esp-wifi-caddy = { path = "../../esp-wifi-caddy" }
 # derive resolves its own crate by name.
 enumset = { version = "1.1.10" }
 
-esp-hal = { version = "~1.2.0", features = ["unstable"] }
-esp-alloc = { version = "0.11.0" }
-esp-rtos = { version = "0.4.0", features = [
+esp-hal = { version = "1.3.0", features = ["unstable"] }
+esp-alloc = { version = "0.12.0" }
+esp-rtos = { version = "0.5.0", features = [
     "embassy",
     "esp-alloc",
     "esp-radio",
 ] }
-esp-backtrace = { version = "0.20.0", default-features = false, features = [
+esp-backtrace = { version = "0.21.0", default-features = false, features = [
     "panic-handler",
 ] }
-esp-bootloader-esp-idf = { version = "0.6.0", default-features = false }
+esp-bootloader-esp-idf = { version = "0.7.0", default-features = false, features = [
+    "unstable-hal",
+] }
 embassy-executor = { version = "0.10.0" }
 embassy-time = { version = "0.5.0" }
 embassy-futures = { version = "0.1.2" }
@@ -147,22 +149,5 @@ embassy-net = { version = "0.9.0", features = [
     "dns",
 ] }
 defmt = { version = "1.0.1", optional = true }
-esp-println = "0.18.0"
+esp-println = "0.19.0"
 log = { version = "0.4", optional = true }
-
-[patch.crates-io]
-# esp-alloc = { path = "../../../esp-hal/esp-alloc" }
-# esp-backtrace = { path = "../../../esp-hal/esp-backtrace" }
-# esp-bootloader-esp-idf = { path = "../../../esp-hal/esp-bootloader-esp-idf" }
-# esp-hal = { path = "../../../esp-hal/esp-hal" }
-# esp-println = { path = "../../../esp-hal/esp-println" }
-# esp-radio = { path = "../../../esp-hal/esp-radio" }
-# esp-rtos = { path = "../../../esp-hal/esp-rtos" }
-
-esp-alloc = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-backtrace = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-hal = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-println = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-radio = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }
-esp-rtos = { git = "https://github.com/esp-rs/esp-hal", rev = "e66a3f721e0049d9ce0338e1f7c526e377251e72" }

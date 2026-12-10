@@ -25,9 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chip features for every Wi-Fi capable chip `esp-radio` supports:** `esp32`,
   `esp32c2`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32c61`, `esp32s2`, `esp32s3`
   and `esp32s31`. Each one forwards the chip feature to `esp-radio` — and to
-  `esp-hal`, `esp-rtos`, `esp-storage`, `esp-alloc` and
-  `esp-bootloader-esp-idf` — so an application does not need an `esp-radio`
-  dependency of its own to select a chip.
+  `esp-hal`, `esp-rtos`, `esp-alloc` and `esp-bootloader-esp-idf` — so an
+  application does not need an `esp-radio` dependency of its own to select a chip.
 - `log` now forwards to `esp-radio/log-04`, matching the existing
   `esp-radio/defmt` forwarding of the `defmt` feature.
 - The connection task logs the generated AP SSID when the AP is enabled
@@ -59,9 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabling the chip feature on `esp-radio` (and the rest of the `esp-*` stack) in
   the application's own `Cargo.toml`. Nothing changed for existing config users
   beyond the ability to drop their `esp-radio` dependency.
-- **MSRV is now Rust 1.97** (was 1.93), matching Espressif's `esp` toolchain
-  1.97.0.0 that this crate — and `esp-radio` 1.0.0-beta.1 — are built with.
-  `rust-toolchain.toml` selects that toolchain and its `rust-src` component.
+- **MSRV is now Rust 1.100** (was 1.93), matching Espressif's `esp` toolchain
+  1.100.0.0 that this crate — and `esp-radio` 1.0.0-rc.0 — are built with.
+  `rust-toolchain.toml` selects that toolchain and its `rust-src` component;
+  `espup update` upgrades an existing install.
 - **Breaking:** `WifiCaddyCommand` uses `heapless::String` types (`WifiSsid`, `WifiPass`, `WifiApSsidPrefix`) instead of `alloc::string::String`. ([#4], closes [#3])
 - **Breaking:** Removed `config` and `partition-table` feature gates — flash storage and partition lookup are always compiled in. ([#4])
 - `FlashConfigStorage` uses type-state (`Unmounted` → `Mounted`) and no longer heap-allocates. ([#4])
@@ -69,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Notification uses `DynamicSender` directly instead of `Option` wrappers. ([#4])
 
 ### Fixed
+
+- **The example builds for the ESP32-C61 and the ESP32-S31 again**, so their
+  `build-c61` / `build-s31` aliases are enabled and CI builds both. Neither has
+  been run on hardware yet (the S31 is still marked experimental by `esp-hal`), so
+  those CI jobs are `continue-on-error`.
 
 - **The RSSI/disconnect and OTA progress counters build on the CAS-less chips
   again.** They used `core::sync::atomic::AtomicU32::fetch_add`, which the targets

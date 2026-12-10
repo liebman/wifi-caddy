@@ -99,7 +99,7 @@ DNS on the AP stack.
 ## Getting started
 
 1. **Install the ESP Rust toolchain** via [espup](https://github.com/esp-rs/espup).
-   This repo is built with Espressif's **1.97.0.0** toolchain (rustc 1.97), which
+   This repo is built with Espressif's **1.100.0.0** toolchain (rustc 1.100), which
    is also the MSRV of the esp-* crates. `espup install` installs the latest
    release; `espup update` upgrades an existing install:
 
@@ -127,7 +127,6 @@ DNS on the AP stack.
    [dependencies]
    esp-wifi-caddy    = { version = "0.1.0", features = ["esp32s3"] }
    enumset           = "1.1"
-   esp-storage       = "0.10"
    ```
 
    The chip feature (`esp32s3` above, or any of `esp32`, `esp32c2`, `esp32c3`,
@@ -156,8 +155,8 @@ DNS on the AP stack.
    cd examples/wifi-example
    cargo run-s3          # ESP32-S3
    # Every working chip has clippy/build/run aliases: -32, -s3, -c2, -c3, -c5,
-   # -c6 (see the example README for the target list and the chips still waiting
-   # on link fixes).
+   # -c6, -c61, -s31 (see the example README for the target list and the ESP32-S2,
+   # which still does not fit in DRAM).
    ```
 
 For the full integration guide, API reference, and feature flags, see the

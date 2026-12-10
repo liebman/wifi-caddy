@@ -29,8 +29,7 @@ or `wifi-caddy-proc` entry is needed. See the
   `esp32c61`, `esp32s31`. Each is forwarded to `esp-wifi-caddy`, which passes it
   on to `esp-radio` and the rest of the `esp-*` stack. Enable exactly one.
 - **Aliases**: every chip feature has a matching `clippy-*` / `build-*` /
-  `run-*` alias, except the three that do not link yet (`esp32s2`, `esp32c61`,
-  `esp32s31`) — those aliases are commented out (see
+  `run-*` alias, except `esp32s2` — those aliases are commented out (see
   [Chip notes](#chip-notes)).
 - **log** (default): `log` crate logging (also enables esp-radio's `log-04`).
 - **defmt**: `defmt` logging (mutually exclusive with `log`).
@@ -68,17 +67,15 @@ values (such as the ESP32-S2 data cache) come from that file:
 | ESP32-C3 | `-c3` | `riscv32imc-unknown-none-elf` | yes |
 | ESP32-C5 | `-c5` | `riscv32imac-unknown-none-elf` | yes |
 | ESP32-C6 | `-c6` | `riscv32imac-unknown-none-elf` | yes |
-| ESP32-C61 | `-c61` | `riscv32imac-unknown-none-elf` | no — see [Chip notes](#chip-notes) |
-| ESP32-S31 | `-s31` | `riscv32imafc-unknown-none-elf` | no — see [Chip notes](#chip-notes) |
+| ESP32-C61 | `-c61` | `riscv32imac-unknown-none-elf` | yes (not run on hardware) |
+| ESP32-S31 | `-s31` | `riscv32imafc-unknown-none-elf` | yes (not run on hardware) |
 
 ### Chip notes
 
-`esp-wifi-caddy` compiles for every chip above (CI checks the library for each
-RISC-V one), but this demo does not link for three of them yet, so their
-`clippy-*`/`build-*`/`run-*` aliases are **commented out** in
-`.cargo/config.toml`, together with their CI jobs in
-`.github/workflows/ci.yml`. Their `config-<chip>.toml` files are kept ready to
-use:
+`esp-wifi-caddy` compiles for every chip above and the demo builds for all of
+them but the ESP32-S2, whose `clippy-*`/`build-*`/`run-*` aliases are
+**commented out** in `.cargo/config.toml` together with its CI job in
+`.github/workflows/ci.yml`. Its `config-<chip>.toml` file is kept ready to use:
 
 - **ESP32-S2** — the WiFi blobs plus both heaps exceed its DRAM (~152 KB after
   the caches), leaving less than the 8 KB main stack esp-hal requires.
@@ -87,15 +84,16 @@ use:
   (verified locally), but it disables the data cache — so it stays commented
   until that has been checked on hardware. `main.rs` also keeps both heaps in the
   reclaimed region on S2 instead of using a DRAM heap.
-- **ESP32-C61 / ESP32-S31** — upstream `esp-wifi-sys` blobs for these chips
-  reference sections that `rust-lld --gc-sections` discards, and with GC
-  disabled they reference ROM symbols the linker scripts do not provide, so the
-  link fails before our code runs. Both are newer chips (S31 is still marked
-  experimental by esp-hal). No linker-flag workaround was found.
+- **ESP32-C61 / ESP32-S31** — these did not link against the git `esp-hal` stack
+  (`esp-wifi-sys` 0.3.0): its blobs referenced sections that
+  `rust-lld --gc-sections` discards, and with GC disabled they needed ROM symbols
+  the linker scripts do not provide. `esp-wifi-sys` 0.4.0, which `esp-radio`
+  1.0.0-rc.0 uses, fixed that: both build end to end now. S31 is still marked
+  experimental by esp-hal, so their CI jobs are `continue-on-error`, and neither
+  has been run on hardware.
 
-The chip *features* (`esp32s2`, `esp32c61`, `esp32s31`) stay in place, so
-`cargo check --features <chip> --target <triple>` still works and the aliases only
-need uncommenting once the underlying issue is fixed.
+Only the ESP32-S2 chip feature (`esp32s2`) is left with no working alias, so
+`cargo check --features <chip> --target <triple>` remains the way to cover it.
 
 ```bash
 # ESP32-S3
@@ -123,7 +121,7 @@ feature are combined.
 Use the **esp** toolchain — keep a local `rust-toolchain.toml` with
 `channel = "esp"` and the `rust-src` component (required by `-Zbuild-std`) so
 cargo picks it up; the file is gitignored, so each checkout needs its own. The
-example is built with Espressif's **1.97.0.0** toolchain (rustc 1.97). Install
+example is built with Espressif's **1.100.0.0** toolchain (rustc 1.100). Install
 via [espup](https://github.com/esp-rs/espup):
 
 ```bash
