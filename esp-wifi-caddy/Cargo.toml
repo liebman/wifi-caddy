@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 authors = ["liebman <liebman@zod.com>"]
 license = "MIT OR Apache-2.0"
-rust-version = "1.93"
+rust-version = "1.100"
 description = "WiFi STA+AP manager for Embassy (esp-radio, embassy-net)"
 repository = "https://github.com/liebman/wifi-caddy"
 keywords = ["esp32", "wifi", "embassy", "embedded", "captive-portal"]
@@ -20,18 +20,105 @@ defmt = [
     "embassy-net/defmt",
     "wifi-caddy/defmt",
 ]
-log = ["dep:log", "wifi-caddy/log"]
+log = [
+    "dep:log",
+    "esp-radio/log-04",
+    "wifi-caddy/log",
+]
 captive = ["wifi-caddy/captive"]
 debug-server = ["wifi-caddy/debug-server"]
+# Firmware update over the config portal: the `/firmware` upload endpoint, the
+# `ota` module that writes an image into the inactive OTA slot, and the update
+# state the display and the watchdog watch.
+firmware-update = ["wifi-caddy/firmware-update"]
 
 # this feature is required for the docs.rs build and release builds to work
 esp-hal-unstable = ["esp-hal/unstable"]
+
+# ---------------------------------------------------------------------------
+# Chip selection
+# ---------------------------------------------------------------------------
+# Enable exactly one of the following features to select the target chip. Each
+# one forwards the chip feature to `esp-radio` — so an application does not need
+# an `esp-radio` dependency of its own to select a chip — and to the rest of the
+# `esp-*` stack this crate builds on.
+#
+# Only Wi-Fi capable chips are listed. `esp-radio` also has `esp32h2` and
+# `esp32p4` chip features, but those parts have no Wi-Fi driver and this crate
+# always enables `esp-radio/wifi`.
+esp32 = [
+    "esp-hal/esp32",
+    "esp-rtos/esp32",
+    "esp-radio/esp32",
+    "esp-alloc/esp32",
+    "esp-bootloader-esp-idf/esp32",
+]
+esp32c2 = [
+    "esp-hal/esp32c2",
+    "esp-rtos/esp32c2",
+    "esp-radio/esp32c2",
+    "esp-alloc/esp32c2",
+    "esp-bootloader-esp-idf/esp32c2",
+    # riscv32imc has no atomic CAS, only the load/store atomics, so
+    # `fetch_add` on the counter statics needs portable-atomic's
+    # interrupt-disabling fallback. Sound because the ESP32-C2 is single-core
+    # (esp-hal enables the same feature from its own `esp32c2`).
+    "portable-atomic/unsafe-assume-single-core",
+]
+esp32c3 = [
+    "esp-hal/esp32c3",
+    "esp-rtos/esp32c3",
+    "esp-radio/esp32c3",
+    "esp-alloc/esp32c3",
+    "esp-bootloader-esp-idf/esp32c3",
+    # See `esp32c2`: riscv32imc has no atomic CAS and the ESP32-C3 is
+    # single-core.
+    "portable-atomic/unsafe-assume-single-core",
+]
+esp32c5 = [
+    "esp-hal/esp32c5",
+    "esp-rtos/esp32c5",
+    "esp-radio/esp32c5",
+    "esp-alloc/esp32c5",
+    "esp-bootloader-esp-idf/esp32c5",
+]
 esp32c6 = [
     "esp-hal/esp32c6",
     "esp-rtos/esp32c6",
     "esp-radio/esp32c6",
-    "esp-storage/esp32c6",
+    "esp-alloc/esp32c6",
     "esp-bootloader-esp-idf/esp32c6",
+]
+esp32c61 = [
+    "esp-hal/esp32c61",
+    "esp-rtos/esp32c61",
+    "esp-radio/esp32c61",
+    "esp-alloc/esp32c61",
+    "esp-bootloader-esp-idf/esp32c61",
+]
+esp32s2 = [
+    "esp-hal/esp32s2",
+    "esp-rtos/esp32s2",
+    "esp-radio/esp32s2",
+    "esp-alloc/esp32s2",
+    "esp-bootloader-esp-idf/esp32s2",
+    # The xtensa-esp32s2 target has no atomic CAS either, and the ESP32-S2 is
+    # single-core. See `esp32c2`.
+    "portable-atomic/unsafe-assume-single-core",
+]
+esp32s3 = [
+    "esp-hal/esp32s3",
+    "esp-rtos/esp32s3",
+    "esp-radio/esp32s3",
+    "esp-alloc/esp32s3",
+    "esp-bootloader-esp-idf/esp32s3",
+]
+esp32s31 = [
+    "esp-hal/esp32s31",
+    "esp-rtos/esp32s31",
+    "esp-radio/esp32s31",
+    "esp-alloc/esp32s31",
+    "esp-bootloader-esp-idf/esp32s31",
 ]
 
 [package.metadata.docs.rs]
@@ -41,6 +128,26 @@ cargo-args = ["-Z", "build-std=alloc,core"]
 
 [dependencies]
 wifi-caddy = { version = "0.1.0", path = "../wifi-caddy" }
+
+# The derive macro and the crates its generated code names are re-exported from
+# this crate, so a config user only needs `esp-wifi-caddy` as a dependency.
+wifi-caddy-proc = { version = "0.1.0", path = "../wifi-caddy-proc" }
+serde = { version = "1.0", default-features = false, features = [
+    "derive",
+    "alloc",
+] }
+serde-json-core = "0.6"
+
+# `core::sync::atomic::AtomicU32::fetch_add` needs an atomic compare-and-swap.
+# The CAS-less targets this crate supports — riscv32imc (ESP32-C2/C3) and
+# xtensa-esp32s2 — only provide the load/store atomics, so `fetch_add` does not
+# exist there. The RSSI/disconnect counters and the OTA progress counter need the
+# read-modify-write, so they use portable-atomic, whose fallback performs it with
+# interrupts disabled (the `esp32c2` / `esp32c3` / `esp32s2` features enable
+# `portable-atomic/unsafe-assume-single-core` for exactly those single-core
+# chips; the others have native atomics and use them, so this costs nothing
+# there).
+portable-atomic = { version = "1", default-features = false }
 
 embassy-executor = { version = "0.10.0" }
 embassy-time = { version = "0.5.0" }
@@ -54,16 +161,24 @@ embassy-net = { version = "0.9.0", features = [
     "dns",
 ] }
 
-esp-hal = { version = "1.1.0", features = ["unstable"] }
-esp-alloc = "0.10.0"
-esp-rtos = { version = "0.3.0", features = [
+# The released esp-* stack is mutually pinned: esp-radio, esp-rtos and
+# esp-bootloader-esp-idf all require `esp-hal ~1.3.0`, so the family moves
+# together. `unstable` stays on because the flash-driver APIs used through
+# `esp-bootloader-esp-idf` and `WifiController`'s event subscriptions live
+# behind it.
+esp-hal = { version = "1.3.0", features = ["unstable"] }
+esp-alloc = "0.12.0"
+esp-rtos = { version = "0.5.0", features = [
     "embassy",
     "esp-alloc",
     "esp-radio",
 ] }
-esp-radio = { version = "0.18.0", features = [
-    "wifi",
-] }
+# `esp-radio/unstable` exposes `WifiController::is_connected()` and
+# `WifiController::subscribe()`, which the connection task uses to wait for a STA
+# disconnect without busy-looping (see `wait_for_sta_disconnect` in src/lib.rs).
+# `esp-hal/unstable` is enabled unconditionally for the same kind of need.
+# The requirement admits the eventual 1.0.0 release as well as rc releases.
+esp-radio = { version = "1.0.0-rc.0", features = ["wifi", "unstable"] }
 
 defmt = { version = "1.0.1", optional = true }
 log = { version = "0.4", optional = true }
@@ -73,12 +188,20 @@ enumset = "1.1.10"
 heapless = "0.9"
 
 embedded-io-async = { version = "0.7" }
-sequential-storage = { version = "7.0.1", features = [
-    "alloc",
+sequential-storage = { version = "7.0.1", features = ["alloc"] }
+embassy-embedded-hal = { version = "0.6.0", features = ["time"] }
+# `unstable-hal` is required since 0.7: the partition table, flash and OTA APIs
+# are gated behind it (it forwards to `esp-hal/requires-unstable`), and the flash
+# driver is now `esp_hal::flash::Flash` instead of `esp-storage`.
+esp-bootloader-esp-idf = { version = "0.7.0", default-features = false, features = [
+    "embedded-storage",
+    "unstable-hal",
 ] }
-embassy-embedded-hal = { version = "0.6.0", features = [
-    "time",
-] }
-esp-storage = { version = "0.9.0" }
 
-esp-bootloader-esp-idf = { version = "0.5.0", default-features = false }
+[lints.cargo]
+# `esp-rtos` is a feature-forwarding dependency: no code in this crate names it,
+# but the chip features have to reach it so an application gets a scheduler for
+# the `esp-radio` driver. Cargo 1.100's `unused_dependencies` lint cannot tell
+# that apart from a leftover dependency.
+unused_dependencies = "allow"
+

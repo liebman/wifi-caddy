@@ -20,11 +20,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The library and the example are separate packages (not a workspace) and
+      # each commits its own Cargo.lock, so both manifests have to name the same
+      # esp-hal: if they drift, the jobs build different HAL code and `--locked`
+      # fails with a lock error that points at the wrong cause. The esp-* crates
+      # all come from crates.io now, so a `[patch]` reappearing would also
+      # reintroduce a git dependency.
+      - name: Check esp-* requirements agree
+        run: |
+          set -euo pipefail
+          hal_req() {
+            sed -nE 's|^esp-hal = \{ version = "([^"]+)".*|\1|p' "$1" | head -n1
+          }
+          example=$(hal_req examples/wifi-example/Cargo.toml)
+          lib=$(hal_req esp-wifi-caddy/Cargo.toml)
+          echo "examples/wifi-example: esp-hal ${example:-<none>}"
+          echo "esp-wifi-caddy:        esp-hal ${lib:-<none>}"
+          if [ -z "$example" ] || [ -z "$lib" ]; then
+            echo "::error::no esp-hal requirement found in one of the manifests"
+            exit 1
+          fi
+          if [ "$example" != "$lib" ]; then
+            echo "::error::esp-hal requirements differ: example=$example esp-wifi-caddy=$lib"
+            exit 1
+          fi
+          for lock in examples/wifi-example/Cargo.lock esp-wifi-caddy/Cargo.lock; do
+            if grep -q 'source = "git+' "$lock"; then
+              echo "::error::$lock still records a git dependency — regenerate it"
+              exit 1
+            fi
+          done
+          if grep -rn --include=Cargo.toml --exclude-dir=target 'git = "https://github.com/esp-rs' .; then
+            echo "::error::a git dependency on the esp-rs crates is back"
+            exit 1
+          fi
+
       - name: Install RISC-V toolchain
         uses: dtolnay/rust-toolchain@v1
         with:
-          target: riscv32imac-unknown-none-elf
-          toolchain: stable
+          target: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf,riscv32imafc-unknown-none-elf
+          # Rust 1.100 is the esp-* crates' MSRV and matches the esp toolchain
+          # used for the Xtensa targets.
+          toolchain: "1.100"
           components: rust-src
 
       - uses: Swatinem/rust-cache@v2
@@ -33,62 +70,123 @@ jobs:
           cache-all-crates: true
 
       - name: Check wifi-caddy
-        run: cargo check --target riscv32imac-unknown-none-elf
+        run: cargo check --locked --target riscv32imac-unknown-none-elf
         working-directory: wifi-caddy
 
       - name: Test wifi-caddy
-        run: cargo test 
+        run: cargo test --locked
         working-directory: wifi-caddy
 
       - name: Check wifi-caddy-proc
-        run: cargo check
+        run: cargo check --locked
         working-directory: wifi-caddy-proc
 
       - name: Test wifi-caddy-proc
-        run: cargo test
+        run: cargo test --locked
         working-directory: wifi-caddy-proc
 
-      - name: Check esp-wifi-caddy
-        run: cargo check --target riscv32imac-unknown-none-elf --features esp32c6
+      # Compile-only coverage for every Wi-Fi capable RISC-V chip (esp32s2 is
+      # Xtensa and is skipped everywhere, see the build-example matrix). Every
+      # `esp-*` crate comes from crates.io, so this needs no GitHub access.
+      - name: Check esp-wifi-caddy (all RISC-V chips)
         working-directory: esp-wifi-caddy
+        run: |
+          set -e
+          check() {
+            echo "::group::esp-wifi-caddy --features $1 ($2)"
+            cargo check --locked --target "$2" --features "$1"
+            echo "::endgroup::"
+          }
+          check esp32c2  riscv32imc-unknown-none-elf
+          check esp32c3  riscv32imc-unknown-none-elf
+          check esp32c5  riscv32imac-unknown-none-elf
+          check esp32c6  riscv32imac-unknown-none-elf
+          check esp32c61 riscv32imac-unknown-none-elf
+          check esp32s31 riscv32imafc-unknown-none-elf
 
   build-example:
     name: Build Example (${{ matrix.target }}, ${{ matrix.features }})
     runs-on: ubuntu-latest
+    # esp32c61 and esp32s31 link against esp-wifi-sys 0.4.0 but have not been run
+    # on hardware here, so a regression there does not fail the pipeline.
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
-        target: [esp32, esp32s3, esp32c6]
+        # Every Wi-Fi capable chip esp-wifi-caddy supports, except esp32s2: its
+        # DRAM cannot hold the WiFi blobs plus the 8 KB main stack.
+        target:
+          [esp32, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6, esp32c61, esp32s31]
         features: [log, defmt]
         include:
+          # Xtensa chips: the esp toolchain supplies the target, build-std the
+          # core/alloc crates.
           - target: esp32
             rust_target: xtensa-esp32-none-elf
             toolchain: +esp
             cargo_unstable: "-Zbuild-std=core,alloc"
             rustflags: "-D warnings -C link-arg=-nostartfiles -C link-arg=-Tlinkall.x"
+          # - target: esp32s2
+          #   rust_target: xtensa-esp32s2-none-elf
+          #   toolchain: +esp
+          #   cargo_unstable: "-Zbuild-std=core,alloc"
+          #   rustflags: "-D warnings -C link-arg=-nostartfiles -C link-arg=-Tlinkall.x"
+          #   # The demo's static buffers (WiFi blobs + heaps) exceed the ESP32-S2's
+          #   # DRAM (~152 KB after caches), leaving less than the 8 KB main stack
+          #   # esp-hal requires. Uncomment once the WiFi buffers are trimmed.
           - target: esp32s3
             rust_target: xtensa-esp32s3-none-elf
             toolchain: +esp
             cargo_unstable: "-Zbuild-std=core,alloc"
             rustflags: "-D warnings -C link-arg=-nostartfiles -C link-arg=-Tlinkall.x"
+          # RISC-V chips: core/alloc come from the rustup target installed above.
+          - target: esp32c2
+            rust_target: riscv32imc-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+          - target: esp32c3
+            rust_target: riscv32imc-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+          - target: esp32c5
+            rust_target: riscv32imac-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
           - target: esp32c6
             rust_target: riscv32imac-unknown-none-elf
             toolchain: ""
             cargo_unstable: ""
             rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+          - target: esp32c61
+            rust_target: riscv32imac-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+            experimental: true
+          - target: esp32s31
+            rust_target: riscv32imafc-unknown-none-elf
+            toolchain: ""
+            cargo_unstable: ""
+            rustflags: "-D warnings -C link-arg=-Tlinkall.x"
+            experimental: true
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Xtensa toolchain
         uses: esp-rs/xtensa-toolchain@v1.6
         with:
-          version: 1.93.0.0
+          version: 1.100.0.0
 
       - name: Install RISC-V toolchain
         uses: dtolnay/rust-toolchain@v1
         with:
-          target: riscv32imac-unknown-none-elf
-          toolchain: stable
+          target: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf,riscv32imafc-unknown-none-elf
+          # Rust 1.100 matches the esp toolchain used for the Xtensa targets and
+          # is the esp-* crates' MSRV.
+          toolchain: "1.100"
           components: rust-src
 
       - uses: Swatinem/rust-cache@v2
@@ -96,9 +194,12 @@ jobs:
           prefix-key: "ci-${{ matrix.target }}"
           cache-all-crates: true
 
+      # `--locked`: the committed Cargo.lock pins the exact esp-* releases, so a
+      # manifest bump does not silently re-resolve and build a different HAL than
+      # the one the lock records.
       - name: Build wifi-example
         working-directory: examples/wifi-example
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
-          cargo ${{ matrix.toolchain }} build --release --target ${{ matrix.rust_target }} --no-default-features --features "${{ matrix.target }},${{ matrix.features }}" ${{ matrix.cargo_unstable }}
+          cargo ${{ matrix.toolchain }} build --locked --release --target ${{ matrix.rust_target }} --no-default-features --features "${{ matrix.target }},${{ matrix.features }}" ${{ matrix.cargo_unstable }}
